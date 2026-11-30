@@ -30,6 +30,7 @@ for path in (PROJECT_ROOT, SRC_DIR):
 #    your code lives in src/ingestion/*.py)
 from ingestion.extract_local import extract
 from ingestion.upload_to_s3 import upload_csv_to_s3
+from transform.transform import transform as transform_tracks
 
 # ────────────────────────────────────────────────────────────
 #  CONFIG VALUES
@@ -79,19 +80,46 @@ def run_spotify_extract(**context):
     context["ti"].xcom_push(key="local_csv_path", value=output_path)
 
 
-def run_upload_to_s3(**context):
+def run_transform_tracks(**context):
     """
-    Read CSV path from XCom and upload to S3 under spotify/processed/.
+    Transform the raw extract CSV into the processed schema used downstream.
     """
     ti = context["ti"]
-    local_csv_path = ti.xcom_pull(
+    raw_csv_path = ti.xcom_pull(
         key="local_csv_path",
         task_ids="extract_spotify_tracks",
     )
-    if not local_csv_path:
+    if not raw_csv_path:
         raise ValueError("No CSV path found in XCom from extract_spotify_tracks")
 
-    s3_key = f"{S3_PROCESSED_PREFIX}/tracks_from_airflow.csv"
+    output_dir = "/opt/airflow/dags/output"
+    os.makedirs(output_dir, exist_ok=True)
+    processed_csv_path = os.path.join(
+        output_dir, "tracks_transformed_from_airflow.csv"
+    )
+
+    df = transform_tracks(
+        input_path=raw_csv_path,
+        output_path=processed_csv_path,
+    )
+    print(f"✅ Transformed {len(df)} rows to {processed_csv_path}")
+
+    ti.xcom_push(key="processed_csv_path", value=processed_csv_path)
+
+
+def run_upload_to_s3(**context):
+    """
+    Read transformed CSV path from XCom and upload to S3 under spotify/processed/.
+    """
+    ti = context["ti"]
+    local_csv_path = ti.xcom_pull(
+        key="processed_csv_path",
+        task_ids="transform_spotify_tracks",
+    )
+    if not local_csv_path:
+        raise ValueError("No CSV path found in XCom from transform_spotify_tracks")
+
+    s3_key = f"{S3_PROCESSED_PREFIX}/tracks_transformed_from_airflow.csv"
 
     upload_csv_to_s3(
         local_csv_path=local_csv_path,
@@ -302,6 +330,12 @@ with DAG(
         provide_context=True,
     )
 
+    transform_task = PythonOperator(
+        task_id="transform_spotify_tracks",
+        python_callable=run_transform_tracks,
+        provide_context=True,
+    )
+
     upload_task = PythonOperator(
         task_id="upload_to_s3",
         python_callable=run_upload_to_s3,
@@ -350,8 +384,8 @@ with DAG(
 
     # ── Orchestration ───────────────────────────────────────
 
-    # 1) Spotify → local CSV
-    extract_task >> upload_task
+    # 1) Spotify → raw CSV → transformed CSV
+    extract_task >> transform_task >> upload_task
 
     # 2) After upload:
     #    a) Trigger Databricks bronze/silver/gold

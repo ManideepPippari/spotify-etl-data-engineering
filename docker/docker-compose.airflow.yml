@@ -22,17 +22,16 @@ x-airflow-common: &airflow-common
       -r /opt/airflow/requirements.txt
 
   volumes:
-    # Map your local Airflow folders
-    - ../airflow/dags:/opt/airflow/dags
-    - ../airflow/logs:/opt/airflow/logs
-    - ../airflow/plugins:/opt/airflow/plugins
+    # Map this repo's Airflow folders (compose file lives in docker/)
+    - ../dags:/opt/airflow/dags
+    - airflow-logs:/opt/airflow/logs
 
     # Give the container access to requirements.txt
-    - ../airflow/requirements.txt:/opt/airflow/requirements.txt
+    - ../dags/requirements.txt:/opt/airflow/requirements.txt
 
-    # 🔥 This is the important part: mount src so imports like from ingestion... work
+    # Mount src so imports like from ingestion... work
     - ../src:/opt/airflow/src
-    - "C:\\Users\\manip\\.aws:/home/airflow/.aws:ro"
+    - ${HOME}/.aws:/home/airflow/.aws:ro
 
   user: "50000:0"
   depends_on:
@@ -84,3 +83,4 @@ services:
 
 volumes:
   postgres-db-volume:
+  airflow-logs:

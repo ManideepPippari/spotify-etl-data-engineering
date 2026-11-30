@@ -10,25 +10,36 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 📌 Step 1 — Load processed CSV from AWS S3 (via secure pre-signed URL)
+# MAGIC ## 📌 Step 1 — Load processed CSV from AWS S3
 
 # COMMAND ----------
 
-import pandas as pd
+input_csv_path = "s3://mani-spotify-etl-data/spotify/processed/tracks_transformed_20251119_214719.csv"
 
-presigned_url = "https://mani-spotify-etl-data.s3.us-east-2.amazonaws.com/spotify/processed/tracks_transformed_20251119_214719.csv
+try:
+    input_csv_path = dbutils.widgets.get("input_csv_path")
+except Exception:
+    pass
 
-df_pd.head()
+df = (
+    spark.read
+    .option("header", True)
+    .option("inferSchema", True)
+    .csv(input_csv_path)
+)
+
+df.show(10)
+df.printSchema()
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 2️⃣ Convert Pandas DataFrame to Spark DataFrame
-# MAGIC We convert the dataset into a distributed Spark DataFrame to enable scalable processing and parallel computation.
+# MAGIC ## 2️⃣ Validate Spark DataFrame
+# MAGIC We validate the distributed Spark DataFrame before feature engineering.
 
 # COMMAND ----------
 
-df = spark.createDataFrame(df_pd)
+df = df.dropDuplicates(["track_id"])
 df.show(10)
 df.printSchema()
 

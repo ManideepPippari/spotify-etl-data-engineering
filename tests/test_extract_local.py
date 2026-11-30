@@ -33,28 +33,20 @@ def mock_spotify_client():
         ]
     }
 
-    client.album_tracks.side_effect = [
-        {
+    def album_tracks(album_id):
+        track_number = album_id.rsplit("_", 1)[-1]
+        return {
             "items": [
                 {
-                    "id": "track_1",
-                    "name": "Song One",
+                    "id": f"track_{track_number}",
+                    "name": f"Song {track_number}",
                     "duration_ms": 180000,
                     "explicit": False,
                 }
             ]
-        },
-        {
-            "items": [
-                {
-                    "id": "track_2",
-                    "name": "Song Two",
-                    "duration_ms": 240000,
-                    "explicit": True,
-                }
-            ]
-        },
-    ]
+        }
+
+    client.album_tracks.side_effect = album_tracks
 
     return client
 
@@ -91,7 +83,7 @@ def test_extract_contains_expected_columns(mock_get_client, mock_spotify_client)
 def test_extract_handles_multiple_albums(mock_get_client, mock_spotify_client):
     mock_get_client.return_value = mock_spotify_client
 
-    df = extract()
+    df = extract(artist_ids=["artist_1"])
 
     # Two albums, one track each
     assert len(df) == 2

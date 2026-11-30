@@ -4,7 +4,23 @@ import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials
 import pandas as pd
 
-from config import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+try:
+    from ..config import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+except ImportError:  # Airflow puts src/ on sys.path and imports ingestion.*
+    from config import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+
+EXPECTED_COLUMNS = [
+    "artist",
+    "artist_id",
+    "album_name",
+    "album_id",
+    "album_release_date",
+    "track_name",
+    "track_id",
+    "duration_ms",
+    "explicit",
+    "track_popularity",
+]
 
 def get_spotify_client():
     """
@@ -18,22 +34,23 @@ def get_spotify_client():
     return spotipy.Spotify(auth_manager=auth_manager)
 
 
-def extract():
+DEFAULT_ARTIST_IDS = [
+    "1Xyo4u8uXC1ZmMpatF05PJ",  # The Weeknd
+    "06HL4z0CvFAxyc27GXpf02",  # Taylor Swift
+    "3TVXtAsR1Inumwj472S9r4",  # Drake
+    "6eUKZXaKkcviH0Ku9w2n3V",  # Ed Sheeran
+    "6qqNVTkY8uBg9cP3Jd7DAH",  # Billie Eilish
+]
+
+
+def extract(artist_ids=None):
     """
     Extract tracks for multiple artists from Spotify and return a pandas DataFrame.
     """
 
     sp = get_spotify_client()
     tracks_data = []
-
-    # 🔹 Five artists
-    artist_ids = [
-        "1Xyo4u8uXC1ZmMpatF05PJ",  # The Weeknd
-        "06HL4z0CvFAxyc27GXpf02",  # Taylor Swift
-        "3TVXtAsR1Inumwj472S9r4",  # Drake
-        "6eUKZXaKkcviH0Ku9w2n3V",  # Ed Sheeran
-        "6qqNVTkY8uBg9cP3Jd7DAH",  # Billie Eilish
-    ]
+    artist_ids = artist_ids or DEFAULT_ARTIST_IDS
 
     for artist_id in artist_ids:
         artist_info = sp.artist(artist_id)
@@ -54,15 +71,20 @@ def extract():
                         "artist_id": artist_id,
                         "album_name": album_name,
                         "album_id": album_id,
+                        "album_release_date": album.get("release_date"),
                         "track_name": track["name"],
                         "track_id": track["id"],
                         "duration_ms": track["duration_ms"],
                         "explicit": track["explicit"],
+                        "track_popularity": track.get("popularity"),
                     }
                 )
 
-    df = pd.DataFrame(tracks_data)
-    print(df["artist"].value_counts())
+    df = pd.DataFrame(tracks_data, columns=EXPECTED_COLUMNS)
+    if df.empty:
+        print("No tracks returned by Spotify for the configured artists.")
+    else:
+        print(df["artist"].value_counts())
     return df
 
 

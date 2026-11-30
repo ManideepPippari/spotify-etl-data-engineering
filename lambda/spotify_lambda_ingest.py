@@ -2,7 +2,7 @@ import os
 import io
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 import csv
 
 import boto3
@@ -13,30 +13,63 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 # ---------- ENVIRONMENT VARIABLES ----------
-# S3
-S3_BUCKET_NAME = os.environ["S3_BUCKET_NAME"]
+# Read required values lazily so importing this module in tests does not fail
+# before fixtures/mocks have a chance to set the environment.
+S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME", "")
 S3_PREFIX = os.environ.get("S3_PREFIX", "spotify/processed/")
 
-# Spotify credentials
-SPOTIFY_CLIENT_ID = os.environ["SPOTIFY_CLIENT_ID"]
-SPOTIFY_CLIENT_SECRET = os.environ["SPOTIFY_CLIENT_SECRET"]
+SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "")
+SPOTIFY_CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "")
 
-# Artist IDs (comma-separated string in env var)
 ARTIST_IDS_RAW = os.environ.get("ARTIST_IDS", "")
 ARTIST_IDS = [a.strip() for a in ARTIST_IDS_RAW.split(",") if a.strip()]
-if not ARTIST_IDS:
-    raise ValueError(
-        "No ARTIST_IDS provided. Set ARTIST_IDS env var (comma-separated artist IDs)."
-    )
 
-s3_client = boto3.client("s3")
+
+def _required_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(f"Missing required environment variable: {name}")
+    return value
+
+
+def _artist_ids():
+    if ARTIST_IDS:
+        return ARTIST_IDS
+    artist_ids = [
+        a.strip()
+        for a in os.environ.get("ARTIST_IDS", "").split(",")
+        if a.strip()
+    ]
+    if not artist_ids:
+        raise ValueError(
+            "No ARTIST_IDS provided. Set ARTIST_IDS env var (comma-separated artist IDs)."
+        )
+    return artist_ids
+
+
+class LazyS3Client:
+    """Create the boto3 S3 client only when S3 is actually used."""
+
+    def __init__(self):
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            self._client = boto3.client("s3")
+        return self._client
+
+    def put_object(self, *args, **kwargs):
+        return self._get_client().put_object(*args, **kwargs)
+
+
+s3_client = LazyS3Client()
 
 
 # ---------- SPOTIFY AUTH ----------
 def get_spotify_token() -> str:
     token_url = "https://accounts.spotify.com/api/token"
     payload = {"grant_type": "client_credentials"}
-    auth = (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET)
+    auth = (_required_env("SPOTIFY_CLIENT_ID"), _required_env("SPOTIFY_CLIENT_SECRET"))
 
     resp = requests.post(token_url, data=payload, auth=auth)
 
@@ -73,7 +106,7 @@ def fetch_rows(token: str):
     """Return list[dict] of all tracks for all artists."""
     all_rows = []
 
-    for artist_id in ARTIST_IDS:
+    for artist_id in _artist_ids():
         tracks = get_artist_top_tracks(artist_id, token)
         logger.info(f"Artist {artist_id} - fetched {len(tracks)} tracks")
 
@@ -162,8 +195,13 @@ def transform_rows(rows):
 
 # ---------- S3 UPLOAD ----------
 def upload_to_s3(rows):
-    now_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    key = f"{S3_PREFIX}tracks_transformed_{now_str}.csv"
+    bucket_name = _required_env("S3_BUCKET_NAME")
+    prefix = os.environ.get("S3_PREFIX", S3_PREFIX)
+    if not prefix.endswith("/"):
+        prefix = f"{prefix}/"
+
+    now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    key = f"{prefix}tracks_transformed_{now_str}.csv"
 
     csv_buffer = io.StringIO()
 
@@ -194,12 +232,12 @@ def upload_to_s3(rows):
         )
 
     s3_client.put_object(
-        Bucket=S3_BUCKET_NAME,
+        Bucket=bucket_name,
         Key=key,
         Body=csv_buffer.getvalue().encode("utf-8"),
     )
 
-    logger.info(f"Uploaded transformed data to s3://{S3_BUCKET_NAME}/{key}")
+    logger.info(f"Uploaded transformed data to s3://{bucket_name}/{key}")
     return key
 
 

@@ -3,9 +3,27 @@ import csv
 import io
 import os
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 
-s3 = boto3.client("s3")
+class LazyS3Client:
+    """Create the boto3 S3 client only when S3 is actually used."""
+
+    def __init__(self):
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            self._client = boto3.client("s3")
+        return self._client
+
+    def get_object(self, *args, **kwargs):
+        return self._get_client().get_object(*args, **kwargs)
+
+    def put_object(self, *args, **kwargs):
+        return self._get_client().put_object(*args, **kwargs)
+
+
+s3 = LazyS3Client()
 
 # These will come from Lambda environment variables
 BUCKET_NAME = os.environ.get("BUCKET_NAME", "mani-spotify-etl-data")
@@ -18,7 +36,7 @@ def transform_rows(rows):
     Take an iterable of CSV rows (dicts), add derived columns,
     and yield transformed rows.
     """
-    load_ts = datetime.utcnow().isoformat()
+    load_ts = datetime.now(timezone.utc).isoformat()
 
     for row in rows:
         # Convert duration_ms to minutes (float with 2 decimals)

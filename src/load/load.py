@@ -1,15 +1,18 @@
 import os
 import boto3
 from botocore.exceptions import ClientError
-from datetime import datetime
-from config import S3_BUCKET_NAME, S3_PROCESSED_PREFIX
+from datetime import datetime, timezone
+try:
+    from ..config import S3_BUCKET_NAME, S3_PROCESSED_PREFIX
+except ImportError:  # Allow running with src/ on sys.path.
+    from config import S3_BUCKET_NAME, S3_PROCESSED_PREFIX
 
 def upload_to_s3(local_path: str = "tracks_transformed.csv") -> str:
     if not os.path.exists(local_path):
         raise FileNotFoundError(f"File not found locally: {local_path}")
 
     s3 = boto3.client("s3")
-    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     file_name = f"tracks_transformed_{timestamp}.csv"
     s3_key = f"{S3_PROCESSED_PREFIX}/{file_name}"
 

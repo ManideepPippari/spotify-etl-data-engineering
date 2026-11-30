@@ -5,7 +5,7 @@ create or replace database SPOTIFY_ETL_DB;
 create or replace schema PUBLIC;
 
 USE DATABASE SPOTIFY_ETL_DB;
-USE SCHEMA PUBLIC;
+USE SCHEMA PUBLIC;
 
 create or replace TABLE SPOTIFY_TRACKS (
 	ARTIST VARCHAR(16777216),
